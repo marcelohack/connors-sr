@@ -104,3 +104,7 @@ filterwarnings = [
     "ignore::UserWarning",
     "ignore::DeprecationWarning",
 ]
+
+[tool.uv.sources]
+connors-core = { path = "../core", editable = true }
+connors-datafetch = { path = "../datafetch", editable = true }
