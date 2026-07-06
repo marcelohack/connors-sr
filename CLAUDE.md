@@ -81,6 +81,11 @@ The package follows a layered architecture with clear separation between calcula
 - Visualization: Generates interactive Plotly charts with candlesticks, volume, and S/R levels
 - External method loading: `load_external_method(file_path)` dynamically imports custom calculators
 
+**`connors_sr/cli.py`** - Command-line interface
+- Installed as the `connors-sr` console script (also `python -m connors_sr.cli`)
+- Argument choices (methods, datasources, markets, timespans) come dynamically from `SRService`
+- Supports `--method-params "key1:value1;key2:value2"` overrides, `--external-method` loading, dataset files, plotting/saving, and `--list-*` / `--show-method-params` info flags
+
 **`connors_sr/core/registry.py`** - Extensibility mechanism
 - `SRMethodRegistry`: Manages external SR calculator registration
 - Decorator pattern: `@registry.register_sr_method("name")` for custom calculators

@@ -4,7 +4,7 @@
 
 ## Overview
 
-Support & Resistance calculator with multiple technical analysis methods for identifying key price levels. Provides a programmatic API and integrates with the playground CLI for interactive analysis.
+Support & Resistance calculator with multiple technical analysis methods for identifying key price levels. Provides a programmatic API and the `connors-sr` CLI; the [connors-playground](https://github.com/marcelohack/connors-playground) Streamlit UI builds on the same service.
 
 ## Features
 
@@ -60,42 +60,42 @@ for level in result.sr_result.levels:
 
 ## CLI Usage
 
-The S/R calculator CLI is part of [connors-playground](https://github.com/marcelohack/connors-playground):
+Installing the package provides the `connors-sr` command (also runnable as `python -m connors_sr.cli`):
 
 ```bash
 # Pivot Points calculation
-python -m connors.cli.sr_calculator --ticker AAPL --method pivot_points --timespan 6M
+connors-sr --ticker AAPL --method pivot_points --timespan 6M
 
 # Fractal analysis with custom parameters
-python -m connors.cli.sr_calculator --ticker MSFT --method fractal \
+connors-sr --ticker MSFT --method fractal \
   --method-params "lookback:7;min_strength:0.4"
 
 # VWAP Zones with plotting
-python -m connors.cli.sr_calculator --ticker NVDA --method vwap_zones --timespan YTD --plot
+connors-sr --ticker NVDA --method vwap_zones --timespan YTD --plot
 
 # Volume Profile with results saving
-python -m connors.cli.sr_calculator --ticker TSLA --method volume_profile \
+connors-sr --ticker TSLA --method volume_profile \
   --save-results --save-plot
 
 # Show available parameters
-python -m connors.cli.sr_calculator --method pivot_points --show-method-params
+connors-sr --method pivot_points --show-method-params
 
 # External method
-python -m connors.cli.sr_calculator --ticker AAPL \
+connors-sr --ticker AAPL \
   --external-method ~/.connors/sr_methods/test_sr_method.py \
   --method-params "calculation_method:ema_bands;ema_period:30" --timespan 3M
 
 # Different markets and data sources
-python -m connors.cli.sr_calculator --ticker BHP --method pivot_points \
+connors-sr --ticker BHP --method pivot_points \
   --market australia --datasource yfinance --timespan 1Y
 
 # Using dataset file
-python -m connors.cli.sr_calculator --ticker CUSTOM --method vwap_zones \
+connors-sr --ticker CUSTOM --method vwap_zones \
   --dataset-file my_data.csv --plot
 
 # List methods and saved results
-python -m connors.cli.sr_calculator --list-methods
-python -m connors.cli.sr_calculator --list-saved
+connors-sr --list-methods
+connors-sr --list-saved
 ```
 
 ## Available Methods
