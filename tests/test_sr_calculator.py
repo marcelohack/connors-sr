@@ -2,14 +2,13 @@
 Test Support & Resistance Calculator functionality
 """
 
+import inspect
 import unittest
-from datetime import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from connors_sr.core.support_resistance import (
     FractalCalculator,
@@ -188,9 +187,7 @@ class TestSRCalculators(unittest.TestCase):
             # Verify reasonable ranges
             self.assertGreater(level.level, 0)
             self.assertGreaterEqual(level.strength, 0)
-            self.assertLessEqual(
-                level.strength, 2.0
-            )  # Updated to match new algorithm cap
+            self.assertLessEqual(level.strength, 1.0)  # SRLevel contract: 0.0 to 1.0
             self.assertGreaterEqual(level.touches, 0)
 
     def test_default_parameters(self):
@@ -242,12 +239,108 @@ class TestSRCalculators(unittest.TestCase):
 
         self.assertTrue(
             result.success,
-            f"Calculation failed with error: {result.error if hasattr(result, 'error') else 'Unknown error'}",
+            f"Calculation failed with error: "
+            f"{result.error if hasattr(result, 'error') else 'Unknown error'}",
         )
         self.assertGreater(result.calculation_time, 0)
         self.assertLess(
             result.calculation_time, 10.0
         )  # Should complete in under 10 seconds (increased for new algorithm)
+
+
+class TestCalculatorContract(unittest.TestCase):
+    """Invariants every calculator must hold, regardless of method."""
+
+    def setUp(self):
+        dates = pd.date_range(start="2023-01-01", periods=60, freq="D")
+        rng = np.random.default_rng(11)
+        close = 100 + np.cumsum(rng.normal(0, 0.5, 60))
+
+        self.data = pd.DataFrame(
+            {
+                "Open": close + rng.normal(0, 0.3, 60),
+                "High": close + rng.uniform(0.5, 2.0, 60),
+                "Low": close - rng.uniform(0.5, 2.0, 60),
+                "Close": close,
+                "Volume": rng.integers(1_000_000, 10_000_000, 60),
+            },
+            index=dates,
+        )
+        self.data.ticker = "TEST"
+
+        self.calculators = [
+            PivotPointsCalculator(),
+            FractalCalculator(),
+            VWAPZonesCalculator(),
+            VolumeProfileCalculator(),
+        ]
+
+    def test_strength_is_within_unit_range(self):
+        """SRLevel.strength is documented as 0.0-1.0 for every method."""
+        for calculator in self.calculators:
+            with self.subTest(method=calculator.method.value):
+                result = calculator.calculate(self.data)
+                self.assertTrue(result.success, result.error)
+                for level in result.levels:
+                    self.assertGreaterEqual(level.strength, 0.0)
+                    self.assertLessEqual(level.strength, 1.0)
+
+    def test_declared_defaults_match_signature_defaults(self):
+        """get_default_parameters() is what the service passes to calculate()."""
+        for calculator in self.calculators:
+            signature = inspect.signature(calculator.calculate)
+            for name, declared in calculator.get_default_parameters().items():
+                with self.subTest(method=calculator.method.value, param=name):
+                    self.assertIn(name, signature.parameters)
+                    actual = signature.parameters[name].default
+                    if actual is None:
+                        # Sentinel for a mutable default resolved inside the body
+                        continue
+                    self.assertEqual(actual, declared)
+
+    def test_default_parameters_are_not_shared_between_calls(self):
+        """Mutating a returned default must not affect later calls."""
+        calculator = VWAPZonesCalculator()
+        first = calculator.get_default_parameters()
+        first["std_devs"].append(99.0)
+
+        self.assertEqual(calculator.get_default_parameters()["std_devs"], [1.0, 2.0])
+
+        result = calculator.calculate(self.data)
+        self.assertNotIn("VWAP_Upper_3", result.data.columns)
+
+    def test_ticker_column_is_not_mistaken_for_a_ticker_attribute(self):
+        """`df.ticker` resolves to a column too — that must not become the ticker."""
+        with_column = self.data.copy()
+        with_column["ticker"] = "COLUMN"
+
+        for calculator in self.calculators:
+            with self.subTest(method=calculator.method.value):
+                result = calculator.calculate(with_column)
+                self.assertIsInstance(result.ticker, str)
+                self.assertEqual(result.ticker, "UNKNOWN")
+
+    def test_ticker_attribute_is_carried_into_the_result(self):
+        for calculator in self.calculators:
+            with self.subTest(method=calculator.method.value):
+                self.assertEqual(calculator.calculate(self.data).ticker, "TEST")
+
+    def test_flat_prices_fail_with_a_clear_error(self):
+        """A completely flat window cannot be binned by volume profile."""
+        flat = self.data.copy()
+        for column in ["Open", "High", "Low", "Close"]:
+            flat[column] = 100.0
+
+        result = VolumeProfileCalculator().calculate(flat)
+
+        self.assertFalse(result.success)
+        self.assertIn("price range", result.error)
+
+    def test_missing_columns_raise_before_calculation(self):
+        for calculator in self.calculators:
+            with self.subTest(method=calculator.method.value):
+                with self.assertRaises(ValueError):
+                    calculator.calculate(self.data.drop(columns=["Volume"]))
 
 
 class TestSRService(unittest.TestCase):

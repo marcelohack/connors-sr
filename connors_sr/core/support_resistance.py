@@ -13,6 +13,18 @@ from typing import Any, Dict, List, Optional, Protocol, cast
 import numpy as np
 import pandas as pd
 
+UNKNOWN_TICKER = "UNKNOWN"
+
+
+def frame_ticker(data: pd.DataFrame) -> str:
+    """Read the optional ``ticker`` attribute a caller may have set on a frame.
+
+    ``df.ticker`` also resolves to a *column* named ``ticker`` when one exists,
+    so anything that is not a plain string is treated as absent.
+    """
+    ticker = getattr(data, "ticker", None)
+    return ticker if isinstance(ticker, str) else UNKNOWN_TICKER
+
 
 class SRMethod(Enum):
     """Enumeration of available Support & Resistance calculation methods"""
@@ -142,7 +154,7 @@ class PivotPointsCalculator(BaseSRCalculator):
         self,
         data: pd.DataFrame,
         period: int = 1,
-        include_midpoints: bool = True,
+        include_midpoints: bool = False,
         **params: Any,
     ) -> SRResult:
         """
@@ -162,11 +174,6 @@ class PivotPointsCalculator(BaseSRCalculator):
         try:
             levels = []
             df = data.copy()
-
-            # Use a rolling window approach to find significant pivot points
-            # that actually represent meaningful support and resistance levels
-
-            window = max(period * 5, 20)  # Use a reasonable window size
 
             # Find local highs and lows (swing points)
             df["LocalHigh"] = df["High"][
@@ -196,7 +203,6 @@ class PivotPointsCalculator(BaseSRCalculator):
             # Find significant support levels from local lows and calculated support levels
             price_min = df["Low"].min()
             price_max = df["High"].max()
-            price_range = price_max - price_min
 
             # Collect potential support levels
             support_candidates = []
@@ -231,29 +237,26 @@ class PivotPointsCalculator(BaseSRCalculator):
                     support_levels_dict[candidate] = [candidate]
 
             # Create support SRLevels from significant groups
-            for base_level, group_levels in support_levels_dict.items():
-                if len(group_levels) >= 1:  # At least 1 occurrence
-                    avg_level = np.mean(group_levels)
-                    touches = self._count_touches(df, float(avg_level))
+            for group_levels in support_levels_dict.values():
+                avg_level = np.mean(group_levels)
+                touches = self._count_touches(df, float(avg_level))
 
-                    if touches >= 1:  # Must have at least 1 touch
-                        levels.append(
-                            SRLevel(
-                                level=float(avg_level),
-                                level_type="support",
-                                method=self.method,
-                                strength=min(
-                                    len(group_levels) * 0.5, 2.0
-                                ),  # Cap at 2.0
-                                touches=touches,
-                                first_occurrence=df.index[0],
-                                last_occurrence=df.index[-1],
-                                metadata={
-                                    "pivot_type": "calculated",
-                                    "occurrences": len(group_levels),
-                                },
-                            )
+                if touches >= 1:  # Must have at least 1 touch
+                    levels.append(
+                        SRLevel(
+                            level=float(avg_level),
+                            level_type="support",
+                            method=self.method,
+                            strength=self._group_strength(group_levels),
+                            touches=touches,
+                            first_occurrence=df.index[0],
+                            last_occurrence=df.index[-1],
+                            metadata={
+                                "pivot_type": "calculated",
+                                "occurrences": len(group_levels),
+                            },
                         )
+                    )
 
             # Find significant resistance levels from local highs and calculated resistance levels
             resistance_candidates = []
@@ -288,29 +291,26 @@ class PivotPointsCalculator(BaseSRCalculator):
                     resistance_levels_dict[candidate] = [candidate]
 
             # Create resistance SRLevels from significant groups
-            for base_level, group_levels in resistance_levels_dict.items():
-                if len(group_levels) >= 1:  # At least 1 occurrence
-                    avg_level = np.mean(group_levels)
-                    touches = self._count_touches(df, float(avg_level))
+            for group_levels in resistance_levels_dict.values():
+                avg_level = np.mean(group_levels)
+                touches = self._count_touches(df, float(avg_level))
 
-                    if touches >= 1:  # Must have at least 1 touch
-                        levels.append(
-                            SRLevel(
-                                level=float(avg_level),
-                                level_type="resistance",
-                                method=self.method,
-                                strength=min(
-                                    len(group_levels) * 0.5, 2.0
-                                ),  # Cap at 2.0
-                                touches=touches,
-                                first_occurrence=df.index[0],
-                                last_occurrence=df.index[-1],
-                                metadata={
-                                    "pivot_type": "calculated",
-                                    "occurrences": len(group_levels),
-                                },
-                            )
+                if touches >= 1:  # Must have at least 1 touch
+                    levels.append(
+                        SRLevel(
+                            level=float(avg_level),
+                            level_type="resistance",
+                            method=self.method,
+                            strength=self._group_strength(group_levels),
+                            touches=touches,
+                            first_occurrence=df.index[0],
+                            last_occurrence=df.index[-1],
+                            metadata={
+                                "pivot_type": "calculated",
+                                "occurrences": len(group_levels),
+                            },
                         )
+                    )
 
             # Add SR columns to dataframe
             result_df = self._add_sr_columns(df, levels)
@@ -318,7 +318,7 @@ class PivotPointsCalculator(BaseSRCalculator):
             calculation_time = time.time() - start_time
 
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=result_df,
                 levels=levels,
                 method=self.method,
@@ -328,7 +328,7 @@ class PivotPointsCalculator(BaseSRCalculator):
 
         except Exception as e:
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=data,
                 levels=[],
                 method=self.method,
@@ -359,19 +359,16 @@ class PivotPointsCalculator(BaseSRCalculator):
             },
         }
 
-    def _calculate_level_strength(
-        self, data: pd.DataFrame, level: float, level_type: str
-    ) -> float:
-        """Calculate the strength of a support/resistance level (0.0 to 1.0)"""
-        if level_type == "support":
-            # Count how many times price approached but didn't break the level
-            near_level = abs(data["Low"] - level) <= (level * 0.01)  # 1% tolerance
-        else:
-            near_level = abs(data["High"] - level) <= (level * 0.01)
+    #: Number of clustered candidates at which a pivot group reaches full strength.
+    FULL_STRENGTH_OCCURRENCES = 4
 
-        touches = near_level.sum()
-        max_touches = min(len(data) // 10, 10)  # Normalize by data length
-        return min(touches / max_touches, 1.0) if max_touches > 0 else 0.0
+    def _group_strength(self, group_levels: List[float]) -> float:
+        """Score a cluster of pivot candidates on the shared 0.0-1.0 scale.
+
+        More candidates collapsing onto the same price means more independent
+        confirmations of that level.
+        """
+        return min(len(group_levels) / self.FULL_STRENGTH_OCCURRENCES, 1.0)
 
     def _count_touches(self, data: pd.DataFrame, level: float) -> int:
         """Count how many times price touched the level"""
@@ -474,7 +471,7 @@ class FractalCalculator(BaseSRCalculator):
             calculation_time = time.time() - start_time
 
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=result_df,
                 levels=levels,
                 method=self.method,
@@ -484,7 +481,7 @@ class FractalCalculator(BaseSRCalculator):
 
         except Exception as e:
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=data,
                 levels=[],
                 method=self.method,
@@ -530,7 +527,7 @@ class FractalCalculator(BaseSRCalculator):
             for i in data[near_level].index:
                 idx = data.index.get_loc(i)  # type: ignore[arg-type]
                 if idx < len(data) - 5:  # type: ignore[operator]
-                    future_low = data["Low"].iloc[idx : idx + 5].min()  # type: ignore[misc,operator]
+                    future_low = data["Low"].iloc[idx : idx + 5].min()
                     if data["Low"].iloc[idx] <= future_low * 1.01:  # type: ignore[index,operator]
                         subsequent_bounces += 1
         else:
@@ -540,18 +537,19 @@ class FractalCalculator(BaseSRCalculator):
             for i in data[near_level].index:
                 idx = data.index.get_loc(i)  # type: ignore[arg-type]
                 if idx < len(data) - 5:  # type: ignore[operator]
-                    future_high = data["High"].iloc[idx : idx + 5].max()  # type: ignore[misc,operator]
+                    future_high = data["High"].iloc[idx : idx + 5].max()
                     if (
                         data["High"].iloc[idx] >= future_high * 0.99  # type: ignore[index]
                     ):  # Price rejected down
                         subsequent_bounces += 1
 
-        max_possible_bounces = min(near_level.sum(), 5)
-        return (
-            subsequent_bounces / max_possible_bounces
-            if max_possible_bounces > 0
-            else 0.0
-        )
+        # Strength is the fraction of near-level bars that actually bounced, so
+        # the denominator has to be the number of bars considered — capping it
+        # instead lets the ratio exceed the documented 0.0-1.0 range.
+        candidates = int(near_level.sum())
+        if candidates == 0:
+            return 0.0
+        return min(subsequent_bounces / candidates, 1.0)
 
     def _count_touches(self, data: pd.DataFrame, level: float) -> int:
         """Count touches for fractal levels"""
@@ -565,6 +563,8 @@ class FractalCalculator(BaseSRCalculator):
 class VWAPZonesCalculator(BaseSRCalculator):
     """VWAP-based Support & Resistance zones"""
 
+    DEFAULT_STD_DEVS = (1.0, 2.0)
+
     def __init__(self):
         super().__init__(SRMethod.VWAP_ZONES)
 
@@ -572,7 +572,7 @@ class VWAPZonesCalculator(BaseSRCalculator):
         self,
         data: pd.DataFrame,
         period: int = 20,
-        std_devs: List[float] = [1.0, 2.0],
+        std_devs: Optional[List[float]] = None,
         min_volume_ratio: float = 1.5,
         **params: Any,
     ) -> SRResult:
@@ -582,12 +582,15 @@ class VWAPZonesCalculator(BaseSRCalculator):
         Args:
             data: OHLCV DataFrame
             period: Rolling period for VWAP calculation
-            std_devs: Standard deviation multipliers for bands
+            std_devs: Standard deviation multipliers for bands (default [1.0, 2.0])
             min_volume_ratio: Minimum volume ratio vs average to consider level significant
         """
         import time
 
         start_time = time.time()
+
+        if std_devs is None:
+            std_devs = list(self.DEFAULT_STD_DEVS)
 
         self._validate_data(data)
 
@@ -699,7 +702,7 @@ class VWAPZonesCalculator(BaseSRCalculator):
             calculation_time = time.time() - start_time
 
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=result_df,
                 levels=levels,
                 method=self.method,
@@ -713,7 +716,7 @@ class VWAPZonesCalculator(BaseSRCalculator):
 
         except Exception as e:
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=data,
                 levels=[],
                 method=self.method,
@@ -729,7 +732,11 @@ class VWAPZonesCalculator(BaseSRCalculator):
 
     def get_default_parameters(self) -> Dict[str, Any]:
         """Get default parameters for VWAP Zones calculation"""
-        return {"period": 20, "std_devs": [1.0, 2.0], "min_volume_ratio": 1.5}
+        return {
+            "period": 20,
+            "std_devs": list(self.DEFAULT_STD_DEVS),
+            "min_volume_ratio": 1.5,
+        }
 
     def get_parameter_info(self) -> Dict[str, Dict[str, Any]]:
         """Get parameter information"""
@@ -843,6 +850,11 @@ class VolumeProfileCalculator(BaseSRCalculator):
 
             # Create price bins
             price_range = recent_data["High"].max() - recent_data["Low"].min()
+            if price_range <= 0:
+                raise ValueError(
+                    "Volume profile needs a non-zero price range; "
+                    "the lookback window is completely flat"
+                )
             bin_size = price_range / price_bins
 
             # Calculate volume at each price level
@@ -931,7 +943,7 @@ class VolumeProfileCalculator(BaseSRCalculator):
             calculation_time = time.time() - start_time
 
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=result_df,
                 levels=levels,
                 method=self.method,
@@ -945,7 +957,7 @@ class VolumeProfileCalculator(BaseSRCalculator):
 
         except Exception as e:
             return SRResult(
-                ticker=getattr(data, "ticker", "UNKNOWN"),
+                ticker=frame_ticker(data),
                 data=data,
                 levels=[],
                 method=self.method,

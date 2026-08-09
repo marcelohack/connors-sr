@@ -88,7 +88,7 @@ module = [
     "numpy.*",
     "plotly.*",
     "connors_datafetch.*",
-    "connors.core.support_resistance",
+    "connors_core.*",
     "talib",
     "pandas_ta",
 ]

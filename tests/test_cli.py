@@ -10,13 +10,12 @@ Tests the CLI interface for SR calculation, including:
 
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pandas as pd
-import pytest
 
+from connors_sr.core.support_resistance import SRLevel, SRMethod, SRResult
 from connors_sr.services.sr_service import SRServiceResult
-from connors_sr.core.support_resistance import SRLevel, SRResult, SRMethod
 
 
 class TestSRCalculatorCLI:
@@ -24,14 +23,17 @@ class TestSRCalculatorCLI:
 
     def _create_test_data(self) -> pd.DataFrame:
         """Create synthetic OHLCV data for testing"""
-        dates = pd.date_range(start='2024-01-01', periods=100, freq='D')
-        return pd.DataFrame({
-            'Open': [100 + i for i in range(100)],
-            'High': [105 + i for i in range(100)],
-            'Low': [95 + i for i in range(100)],
-            'Close': [102 + i for i in range(100)],
-            'Volume': [1000000] * 100
-        }, index=dates)
+        dates = pd.date_range(start="2024-01-01", periods=100, freq="D")
+        return pd.DataFrame(
+            {
+                "Open": [100 + i for i in range(100)],
+                "High": [105 + i for i in range(100)],
+                "Low": [95 + i for i in range(100)],
+                "Close": [102 + i for i in range(100)],
+                "Volume": [1000000] * 100,
+            },
+            index=dates,
+        )
 
     def test_import_cli_module(self) -> None:
         """Test that the CLI module can be imported"""
@@ -81,11 +83,11 @@ class TestSRCalculatorCLI:
         mock_service.get_available_timeframes.return_value = ["1M", "3M", "6M"]
         mock_service.get_market_config_info.return_value = {
             "name": "United States",
-            "yf_ticker_suffix": ""
+            "yf_ticker_suffix": "",
         }
         mock_service.get_default_dates.return_value = {
             "start": "2024-01-01",
-            "end": "2024-12-31"
+            "end": "2024-12-31",
         }
 
         # Mock calculation result
@@ -98,7 +100,7 @@ class TestSRCalculatorCLI:
                 strength=0.8,
                 touches=3,
                 first_occurrence=test_data.index[0],
-                last_occurrence=test_data.index[-1]
+                last_occurrence=test_data.index[-1],
             ),
             SRLevel(
                 level=110.0,
@@ -107,8 +109,8 @@ class TestSRCalculatorCLI:
                 strength=0.7,
                 touches=2,
                 first_occurrence=test_data.index[0],
-                last_occurrence=test_data.index[-1]
-            )
+                last_occurrence=test_data.index[-1],
+            ),
         ]
         calc_result = SRResult(
             ticker="AAPL",
@@ -116,7 +118,7 @@ class TestSRCalculatorCLI:
             data=self._create_test_data(),
             method="pivot_points",
             parameters={},
-            calculation_time=1.5
+            calculation_time=1.5,
         )
         service_result = SRServiceResult(
             ticker="AAPL",
@@ -124,7 +126,7 @@ class TestSRCalculatorCLI:
             success=True,
             results=calc_result,
             results_path="/tmp/results.json",
-            plot_path="/tmp/plot.html"
+            plot_path="/tmp/plot.html",
         )
         mock_service.calculate_sr.return_value = service_result
 
@@ -172,8 +174,14 @@ class TestSRCalculatorCLI:
         mock_service.get_datasources.return_value = ["yfinance"]
         mock_service.get_market_configs.return_value = ["america"]
         mock_service.get_available_timeframes.return_value = ["1M"]
-        mock_service.get_market_config_info.return_value = {"name": "US", "yf_ticker_suffix": ""}
-        mock_service.get_default_dates.return_value = {"start": "2024-01-01", "end": "2024-12-31"}
+        mock_service.get_market_config_info.return_value = {
+            "name": "US",
+            "yf_ticker_suffix": "",
+        }
+        mock_service.get_default_dates.return_value = {
+            "start": "2024-01-01",
+            "end": "2024-12-31",
+        }
 
         # Mock result
         calc_result = SRResult(
@@ -182,9 +190,11 @@ class TestSRCalculatorCLI:
             data=self._create_test_data(),
             method="fractal",
             parameters={"period": 5, "threshold": 0.02},
-            calculation_time=1.0
+            calculation_time=1.0,
         )
-        service_result = SRServiceResult(ticker="AAPL", method="fractal", success=True, results=calc_result)
+        service_result = SRServiceResult(
+            ticker="AAPL", method="fractal", success=True, results=calc_result
+        )
         mock_service.calculate_sr.return_value = service_result
 
         from connors_sr.cli import main
@@ -205,7 +215,7 @@ class TestSRCalculatorCLI:
         self, mock_parse_args: Mock, mock_service_class: Mock
     ) -> None:
         """Test loading from dataset file"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
             f.write("Date,Open,High,Low,Close,Volume\n")
             f.write("2024-01-01,100,105,95,102,1000000\n")
             f.write("2024-01-02,102,107,97,104,1100000\n")
@@ -242,7 +252,10 @@ class TestSRCalculatorCLI:
             mock_service.get_datasources.return_value = ["yfinance"]
             mock_service.get_market_configs.return_value = ["america"]
             mock_service.get_available_timeframes.return_value = ["1M"]
-            mock_service.get_market_config_info.return_value = {"name": "US", "yf_ticker_suffix": ""}
+            mock_service.get_market_config_info.return_value = {
+                "name": "US",
+                "yf_ticker_suffix": "",
+            }
 
             # Mock result
             calc_result = SRResult(
@@ -251,9 +264,11 @@ class TestSRCalculatorCLI:
                 data=pd.DataFrame(),
                 method="pivot_points",
                 parameters={},
-                calculation_time=1.0
+                calculation_time=1.0,
             )
-            service_result = SRServiceResult(ticker="AAPL", method="pivot_points", success=True, results=calc_result)
+            service_result = SRServiceResult(
+                ticker="AAPL", method="pivot_points", success=True, results=calc_result
+            )
             mock_service.calculate_sr.return_value = service_result
 
             from connors_sr.cli import main
@@ -293,12 +308,12 @@ class TestSRCalculatorCLI:
         mock_service.get_all_methods_info.return_value = {
             "pivot_points": {
                 "description": "Classical pivot points",
-                "default_parameters": {}
+                "default_parameters": {},
             },
             "fractal": {
                 "description": "Fractal-based levels",
-                "default_parameters": {"period": 5}
-            }
+                "default_parameters": {"period": 5},
+            },
         }
 
         from connors_sr.cli import main
@@ -336,7 +351,8 @@ class TestSRCalculatorCLI:
         with patch("builtins.print") as mock_print:
             main()
 
-        # Verify datasources were listed (called at least once, may be called during argparse setup too)
+        # Verify datasources were listed (called at least once; argparse setup
+        # may call it too)
         assert mock_service.get_datasources.call_count >= 1
         mock_print.assert_called()
 
@@ -358,12 +374,16 @@ class TestSRCalculatorCLI:
         mock_service_class.return_value = mock_service
         mock_service.get_available_methods.return_value = []
         mock_service.get_datasources.return_value = []
-        mock_service.get_market_configs.return_value = ["america", "australia", "brazil"]
+        mock_service.get_market_configs.return_value = [
+            "america",
+            "australia",
+            "brazil",
+        ]
         mock_service.get_available_timeframes.return_value = []
         mock_service.get_market_config_info.side_effect = lambda x: {
             "america": {"name": "United States", "yf_ticker_suffix": ""},
             "australia": {"name": "Australia", "yf_ticker_suffix": ".AX"},
-            "brazil": {"name": "Brazil", "yf_ticker_suffix": ".SA"}
+            "brazil": {"name": "Brazil", "yf_ticker_suffix": ".SA"},
         }.get(x)
 
         from connors_sr.cli import main
@@ -404,7 +424,7 @@ class TestSRCalculatorCLI:
                 "start_date": "2024-01-01",
                 "end_date": "2024-12-31",
                 "file_path": "/tmp/results.json",
-                "modified": "2024-11-01"
+                "modified": "2024-11-01",
             }
         ]
 
@@ -449,10 +469,10 @@ class TestSRCalculatorCLI:
                     "default": 5,
                     "min": 3,
                     "max": 20,
-                    "description": "Lookback period for fractals"
+                    "description": "Lookback period for fractals",
                 }
             },
-            "default_parameters": {"period": 5}
+            "default_parameters": {"period": 5},
         }
 
         from connors_sr.cli import main
@@ -470,7 +490,7 @@ class TestSRCalculatorCLI:
         self, mock_parse_args: Mock, mock_service_class: Mock
     ) -> None:
         """Test external method loading"""
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as f:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
             f.write("# Custom SR method\n")
             method_file = f.name
 
@@ -505,8 +525,14 @@ class TestSRCalculatorCLI:
             mock_service.get_datasources.return_value = ["yfinance"]
             mock_service.get_market_configs.return_value = ["america"]
             mock_service.get_available_timeframes.return_value = ["1M"]
-            mock_service.get_market_config_info.return_value = {"name": "US", "yf_ticker_suffix": ""}
-            mock_service.get_default_dates.return_value = {"start": "2024-01-01", "end": "2024-12-31"}
+            mock_service.get_market_config_info.return_value = {
+                "name": "US",
+                "yf_ticker_suffix": "",
+            }
+            mock_service.get_default_dates.return_value = {
+                "start": "2024-01-01",
+                "end": "2024-12-31",
+            }
             mock_service.load_external_method.return_value = "custom_method"
 
             # Mock result
@@ -516,9 +542,11 @@ class TestSRCalculatorCLI:
                 data=self._create_test_data(),
                 method="custom_method",
                 parameters={},
-                calculation_time=1.0
+                calculation_time=1.0,
             )
-            service_result = SRServiceResult(ticker="AAPL", method="custom_method", success=True, results=calc_result)
+            service_result = SRServiceResult(
+                ticker="AAPL", method="custom_method", success=True, results=calc_result
+            )
             mock_service.calculate_sr.return_value = service_result
 
             from connors_sr.cli import main
@@ -568,8 +596,14 @@ class TestSRCalculatorCLI:
         mock_service.get_datasources.return_value = ["yfinance"]
         mock_service.get_market_configs.return_value = ["america"]
         mock_service.get_available_timeframes.return_value = ["1M"]
-        mock_service.get_market_config_info.return_value = {"name": "US", "yf_ticker_suffix": ""}
-        mock_service.get_default_dates.return_value = {"start": "2024-01-01", "end": "2024-12-31"}
+        mock_service.get_market_config_info.return_value = {
+            "name": "US",
+            "yf_ticker_suffix": "",
+        }
+        mock_service.get_default_dates.return_value = {
+            "start": "2024-01-01",
+            "end": "2024-12-31",
+        }
 
         # Mock failure result
         service_result = SRServiceResult(
@@ -577,7 +611,7 @@ class TestSRCalculatorCLI:
             method="pivot_points",
             results=None,
             success=False,
-            error="Failed to fetch data for INVALID"
+            error="Failed to fetch data for INVALID",
         )
         mock_service.calculate_sr.return_value = service_result
 
@@ -588,7 +622,11 @@ class TestSRCalculatorCLI:
 
         # Verify error was printed
         mock_print.assert_called()
-        error_calls = [call for call in mock_print.call_args_list if "Failed to fetch data" in str(call)]
+        error_calls = [
+            call
+            for call in mock_print.call_args_list
+            if "Failed to fetch data" in str(call)
+        ]
         assert len(error_calls) > 0
 
     def test_parameter_parsing_integers(self) -> None:
@@ -630,12 +668,14 @@ class TestSRCalculatorCLI:
         """Test parsing mixed parameter types"""
         from connors_sr.cli import _parse_method_params
 
-        params = _parse_method_params("period:5;threshold:0.02;enabled:true;name:fractal")
+        params = _parse_method_params(
+            "period:5;threshold:0.02;enabled:true;name:fractal"
+        )
         assert params == {
             "period": 5,
             "threshold": 0.02,
             "enabled": True,
-            "name": "fractal"
+            "name": "fractal",
         }
 
 
