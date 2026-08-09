@@ -7,10 +7,11 @@ integrating with data sources, calculators, and file storage.
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import connors_datafetch.datasources.finnhub  # noqa: F401
 import connors_datafetch.datasources.fmp  # noqa: F401
@@ -27,6 +28,7 @@ from plotly.subplots import make_subplots
 
 from connors_sr.core.registry import registry
 from connors_sr.core.support_resistance import (
+    BaseSRCalculator,
     FractalCalculator,
     PivotPointsCalculator,
     SRLevel,
@@ -36,6 +38,9 @@ from connors_sr.core.support_resistance import (
     VWAPZonesCalculator,
 )
 from connors_sr.services.base import BaseService
+
+# Saved result filenames end with two ISO dates: {ticker}_{market}_{start}_{end}
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 @dataclass
@@ -622,11 +627,49 @@ class SRService(BaseService):
 
         webbrowser.open(f"file://{plot_path}")
 
+    def _result_files(self, method_dir: Path) -> List[tuple[Path, Optional[str]]]:
+        """Collect result files under a method directory, newest layout first.
+
+        ``_save_results`` writes ``{method}/{ticker}_{market}_{start}_{end}.json``.
+        Older runs used ``{method}/{market}/{ticker}_{start}_{end}.json``, so that
+        layout is still read (the market then comes from the directory name).
+        """
+        found: List[tuple[Path, Optional[str]]] = [
+            (f, None) for f in sorted(method_dir.glob("*.json"))
+        ]
+        for sub in sorted(d for d in method_dir.iterdir() if d.is_dir()):
+            if sub.name == "plots":
+                continue
+            found.extend((f, sub.name) for f in sorted(sub.glob("*.json")))
+        return found
+
+    @staticmethod
+    def _parse_result_filename(
+        stem: str, market_hint: Optional[str]
+    ) -> tuple[str, str, str, str]:
+        """Split a result filename into (ticker, market, start_date, end_date)."""
+        parts = stem.split("_")
+        start_date = end_date = "unknown"
+
+        if len(parts) >= 3 and all(_DATE_RE.match(p) for p in parts[-2:]):
+            start_date, end_date = parts[-2], parts[-1]
+            parts = parts[:-2]
+
+        ticker = parts[0] if parts else stem
+        if market_hint is not None:
+            market = market_hint
+        else:
+            market = parts[1] if len(parts) > 1 else "unknown"
+        return ticker, market, start_date, end_date
+
     def list_saved_results(
         self, method: Optional[str] = None, market: Optional[str] = None
     ) -> List[Dict[str, str]]:
         """List saved SR calculation results"""
-        results = []
+        results: List[Dict[str, str]] = []
+
+        if not self.sr_base_dir.is_dir():
+            return results
 
         if method:
             method_dirs = [self.sr_base_dir / method]
@@ -637,45 +680,35 @@ class SRService(BaseService):
             if not method_dir.is_dir():
                 continue
 
-            if market:
-                market_dirs = [method_dir / market]
-            else:
-                market_dirs = [d for d in method_dir.iterdir() if d.is_dir()]
+            for result_file, market_hint in self._result_files(method_dir):
+                try:
+                    (
+                        ticker,
+                        result_market,
+                        start_date,
+                        end_date,
+                    ) = self._parse_result_filename(result_file.stem, market_hint)
 
-            for market_dir in market_dirs:
-                if not market_dir.is_dir() or market_dir.name == "plots":
-                    continue
+                    if market and result_market != market:
+                        continue
 
-                for result_file in market_dir.glob("*.json"):
-                    try:
-                        # Parse filename to extract info
-                        name_parts = result_file.stem.split("_")
-                        if len(name_parts) >= 3:
-                            ticker = name_parts[0]
-                            start_date = name_parts[1]
-                            end_date = name_parts[2]
-                        else:
-                            ticker = result_file.stem
-                            start_date = "unknown"
-                            end_date = "unknown"
-
-                        results.append(
-                            {
-                                "ticker": ticker,
-                                "method": method_dir.name,
-                                "market": market_dir.name,
-                                "start_date": start_date,
-                                "end_date": end_date,
-                                "file_path": str(result_file),
-                                "modified": datetime.fromtimestamp(
-                                    result_file.stat().st_mtime
-                                ).isoformat(),
-                            }
-                        )
-                    except Exception as e:
-                        self.logger.warning(
-                            f"Could not parse result file {result_file}: {e}"
-                        )
+                    results.append(
+                        {
+                            "ticker": ticker,
+                            "method": method_dir.name,
+                            "market": result_market,
+                            "start_date": start_date,
+                            "end_date": end_date,
+                            "file_path": str(result_file),
+                            "modified": datetime.fromtimestamp(
+                                result_file.stat().st_mtime
+                            ).isoformat(),
+                        }
+                    )
+                except Exception as e:
+                    self.logger.warning(
+                        f"Could not parse result file {result_file}: {e}"
+                    )
 
         # Sort by modification time (newest first)
         results.sort(key=lambda x: x["modified"], reverse=True)
@@ -692,24 +725,27 @@ class SRService(BaseService):
             return None
 
     def delete_saved_result(self, file_path: str) -> bool:
-        """Delete a saved SR calculation result"""
+        """Delete a saved SR calculation result and its plot"""
         try:
             path = Path(file_path)
-            if path.exists():
-                path.unlink()
+            if not path.exists():
+                return False
 
-                # Also delete corresponding plot if it exists
-                plot_path = (
-                    path.parent.parent
-                    / "plots"
-                    / path.parent.name
-                    / (path.stem + ".html")
-                )
+            path.unlink()
+
+            # Also delete the corresponding plot. `_generate_plot` writes to
+            # {method}/plots/; the older nested layout used
+            # {method}/plots/{market}/ alongside {method}/{market}/results.
+            plot_candidates = [
+                path.parent / "plots" / (path.stem + ".html"),
+                path.parent.parent / "plots" / path.parent.name / (path.stem + ".html"),
+            ]
+            for plot_path in plot_candidates:
                 if plot_path.exists():
                     plot_path.unlink()
+                    break
 
-                return True
-            return False
+            return True
         except Exception as e:
             self.logger.error(f"Failed to delete saved result {file_path}: {e}")
             return False
@@ -717,19 +753,25 @@ class SRService(BaseService):
     # Utility methods for CLI and UI integration
     def get_datasources(self) -> List[str]:
         """Get available datasources"""
-        return self.download_service.get_datasources()
+        datasources: List[str] = self.download_service.get_datasources()
+        return datasources
 
     def get_market_configs(self) -> List[str]:
         """Get available market configurations"""
-        return self.download_service.get_market_configs()
+        markets: List[str] = self.download_service.get_market_configs()
+        return markets
 
     def get_available_timeframes(self) -> List[str]:
         """Get available timeframes"""
-        return self.download_service.get_available_timeframes()
+        timeframes: List[str] = self.download_service.get_available_timeframes()
+        return timeframes
 
     def get_market_config_info(self, config: str) -> Optional[Dict[str, Any]]:
         """Get market configuration info"""
-        return self.download_service.get_market_config_info(config)
+        info: Optional[Dict[str, Any]] = self.download_service.get_market_config_info(
+            config
+        )
+        return info
 
     def calculate_dates_from_timeframe(
         self,
@@ -738,17 +780,20 @@ class SRService(BaseService):
         end_date: Optional[str] = None,
     ) -> Dict[str, str]:
         """Calculate dates from timeframe"""
-        return self.download_service.calculate_dates_from_timeframe(
+        dates: Dict[str, str] = self.download_service.calculate_dates_from_timeframe(
             timeframe, start_date, end_date
         )
+        return dates
 
     def get_timeframe_description(self, timeframe: str) -> str:
         """Get timeframe description"""
-        return self.download_service.get_timeframe_description(timeframe)
+        description: str = self.download_service.get_timeframe_description(timeframe)
+        return description
 
     def get_default_dates(self) -> Dict[str, str]:
         """Get default date range"""
-        return self.download_service.get_default_dates()
+        dates: Dict[str, str] = self.download_service.get_default_dates()
+        return dates
 
     def str2bool(self, v: Union[bool, str]) -> bool:
         """Convert string to boolean (for CLI compatibility)"""
@@ -800,26 +845,16 @@ class SRService(BaseService):
             module.__dict__["registry"] = self.registry
 
             # Also make sure common imports are available
-            try:
-                import numpy as np
-                import pandas as pd
-                from connors.core.support_resistance import (
-                    BaseSRCalculator,
-                    SRLevel,
-                    SRMethod,
-                    SRResult,
-                )
+            import numpy as np
 
-                module.__dict__["pd"] = pd
-                module.__dict__["pandas"] = pd
-                module.__dict__["np"] = np
-                module.__dict__["numpy"] = np
-                module.__dict__["BaseSRCalculator"] = BaseSRCalculator
-                module.__dict__["SRResult"] = SRResult
-                module.__dict__["SRLevel"] = SRLevel
-                module.__dict__["SRMethod"] = SRMethod
-            except ImportError:
-                pass
+            module.__dict__["pd"] = pd
+            module.__dict__["pandas"] = pd
+            module.__dict__["np"] = np
+            module.__dict__["numpy"] = np
+            module.__dict__["BaseSRCalculator"] = BaseSRCalculator
+            module.__dict__["SRResult"] = SRResult
+            module.__dict__["SRLevel"] = SRLevel
+            module.__dict__["SRMethod"] = SRMethod
 
             try:
                 import talib
@@ -849,7 +884,8 @@ class SRService(BaseService):
             # Find newly registered methods
             new_methods = set(self.registry._sr_methods.keys()) - existing_methods
 
-            # If no methods were registered via decorator, try to find and register SR method classes manually
+            # If no methods were registered via decorator, find and register
+            # SR method classes manually
             if not new_methods:
                 method_classes = []
                 for attr_name in dir(module):
@@ -869,13 +905,15 @@ class SRService(BaseService):
                 if not method_classes:
                     raise ValueError(
                         "No SR method classes found in the module. "
-                        "Make sure your method class inherits from BaseSRCalculator or implements SRCalculator protocol"
+                        "Make sure your method class inherits from"
+                        " BaseSRCalculator or implements the SRCalculator protocol"
                     )
 
                 # Use the class name as the method name
                 if len(method_classes) > 1:
                     raise ValueError(
-                        f"Multiple SR method classes found. Classes found: {[name for name, _ in method_classes]}. "
+                        "Multiple SR method classes found. Classes found:"
+                        f" {[name for name, _ in method_classes]}. "
                         f"Please ensure only one SR method class is defined in the file."
                     )
 
@@ -889,7 +927,7 @@ class SRService(BaseService):
                 return method_name
             else:
                 # Method was registered via decorator - instantiate and add to calculators
-                registered_method_name = list(new_methods)[0]
+                registered_method_name = str(list(new_methods)[0])
                 method_class = self.registry._sr_methods[registered_method_name]
                 self.calculators[registered_method_name] = method_class()
                 return registered_method_name

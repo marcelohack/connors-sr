@@ -16,6 +16,7 @@ from connors_sr.core.support_resistance import (
     SRResult,
     VolumeProfileCalculator,
     VWAPZonesCalculator,
+    frame_ticker,
 )
 from connors_sr.services.sr_service import (
     SRCalculationRequest,
@@ -35,6 +36,7 @@ __all__ = [
     "FractalCalculator",
     "VolumeProfileCalculator",
     "VWAPZonesCalculator",
+    "frame_ticker",
     # Service
     "SRService",
     "SRCalculationRequest",

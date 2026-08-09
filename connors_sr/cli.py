@@ -18,7 +18,7 @@ from connors_sr.services.sr_service import SRCalculationRequest, SRService
 
 def _parse_method_params(param_string: str) -> Dict[str, Any]:
     """Parse method parameter string into dictionary"""
-    params = {}
+    params: Dict[str, Any] = {}
     for pair in param_string.split(";"):
         if ":" in pair:
             key, value = pair.split(":", 1)
@@ -28,7 +28,7 @@ def _parse_method_params(param_string: str) -> Dict[str, Any]:
             # Handle different value types
             if value.startswith("[") and value.endswith("]"):
                 # Parse list [1.0, 2.0]
-                list_values = []
+                list_values: list[Any] = []
                 for v in value[1:-1].split(","):
                     v = v.strip()
                     try:
@@ -108,7 +108,10 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
     method_group.add_argument(
         "--external-method",
         type=str,
-        help="Path to external Python file containing SR calculation method (must use @registry.register_sr_method decorator)",
+        help=(
+            "Path to external Python file containing SR calculation method "
+            "(must use @registry.register_sr_method decorator)"
+        ),
     )
 
     # Data source options
@@ -124,7 +127,10 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
         "--dataset-file",
         type=str,
         default=None,
-        help="CSV or JSON file path to use as dataset instead of downloading (must contain OHLCV data)",
+        help=(
+            "CSV or JSON file path to use as dataset instead of downloading "
+            "(must contain OHLCV data)"
+        ),
     )
 
     # Date range options
@@ -141,7 +147,10 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
     parser.add_argument(
         "--timespan",
         choices=available_timeframes,
-        help=f"Pre-defined timespan instead of custom dates. Available: {', '.join(available_timeframes)}",
+        help=(
+            "Pre-defined timespan instead of custom dates. "
+            f"Available: {', '.join(available_timeframes)}"
+        ),
     )
 
     parser.add_argument(
@@ -261,12 +270,13 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
             print("  No saved results found.")
             return
 
-        for result in saved_results[:20]:  # Show last 20 results
+        for saved in saved_results[:20]:  # Show last 20 results
             print(
-                f"  📊 {result['ticker']} ({result['method']}) - {result['market']} - {result['start_date']} to {result['end_date']}"
+                f"  📊 {saved['ticker']} ({saved['method']}) - {saved['market']}"
+                f" - {saved['start_date']} to {saved['end_date']}"
             )
-            print(f"      File: {result['file_path']}")
-            print(f"      Modified: {result['modified']}")
+            print(f"      File: {saved['file_path']}")
+            print(f"      Modified: {saved['modified']}")
 
         if len(saved_results) > 20:
             print(f"  ... and {len(saved_results) - 20} more results")
@@ -275,13 +285,17 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
     # Handle show method parameters
     if args.show_method_params:
         if args.external_method:
-            print("❌ Cannot show parameters for external method before loading. Please load the external method first.")
+            print(
+                "❌ Cannot show parameters for external method before loading."
+                " Please load the external method first."
+            )
             return
 
         method_info = sr_service.get_method_info(args.method)
         if not method_info:
             print(
-                f"❌ Method '{args.method}' not found. Available: {sr_service.get_available_methods()}"
+                f"❌ Method '{args.method}' not found."
+                f" Available: {sr_service.get_available_methods()}"
             )
             return
 
@@ -319,7 +333,8 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
 
         print(f"📁 Using dataset file: {args.dataset_file}")
         print(
-            f"⚠️  Note: When using dataset file, start/end dates and datasource are ignored"
+            "⚠️  Note: When using dataset file, start/end dates and datasource"
+            " are ignored"
         )
 
     print("=" * 100)
@@ -405,7 +420,8 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
     # Run calculation
     try:
         print(
-            f"🔄 Calculating {selected_method.title()} Support & Resistance levels for {args.ticker}..."
+            f"🔄 Calculating {selected_method.title()} Support & Resistance"
+            f" levels for {args.ticker}..."
         )
 
         result = sr_service.calculate_sr(request)
@@ -415,6 +431,9 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
             return
 
         sr_result = result.results
+        if sr_result is None:
+            print("❌ Calculation returned no results")
+            return
 
         print(f"✅ Calculation completed in {sr_result.calculation_time:.2f} seconds")
         print(f"📊 Data points analyzed: {len(sr_result.data)}")
@@ -445,7 +464,9 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
                     support_levels[:5], 1
                 ):  # Top 5 support levels
                     print(
-                        f"{i:2d}. Level: ${level.level:8.2f} | Strength: {level.strength:5.2f} | Touches: {level.touches:3d}"
+                        f"{i:2d}. Level: ${level.level:8.2f}"
+                        f" | Strength: {level.strength:5.2f}"
+                        f" | Touches: {level.touches:3d}"
                     )
                     if args.verbose and level.metadata:
                         print(f"     Metadata: {level.metadata}")
@@ -457,7 +478,9 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
                     resistance_levels[:5], 1
                 ):  # Top 5 resistance levels
                     print(
-                        f"{i:2d}. Level: ${level.level:8.2f} | Strength: {level.strength:5.2f} | Touches: {level.touches:3d}"
+                        f"{i:2d}. Level: ${level.level:8.2f}"
+                        f" | Strength: {level.strength:5.2f}"
+                        f" | Touches: {level.touches:3d}"
                     )
                     if args.verbose and level.metadata:
                         print(f"     Metadata: {level.metadata}")
@@ -483,7 +506,7 @@ Available timeframes: {', '.join(sr_service.get_available_timeframes())}
         if args.verbose:
             print(f"⚙️  Method parameters used: {sr_result.parameters}")
 
-            print(f"📈 DataFrame columns added:")
+            print("📈 DataFrame columns added:")
             original_cols = ["Open", "High", "Low", "Close", "Volume"]
             new_cols = [
                 col for col in sr_result.data.columns if col not in original_cols
